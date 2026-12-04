@@ -3,10 +3,11 @@
 #
 #   make              build ./joint_exp
 #   make test         check the cipher implementation (seconds)
-#   make table3       Table 3 from the stored paper data (seconds)
-#   make quick        4 runs x 2^24 quartets (< 1 minute)
+#   make quick        smoke test, 4 runs x 2^24 quartets (< 1 minute): checks
+#                     the mu-relations; 0.19 joint hits expected in total
 #   make medium       16 runs x 2^28 quartets, in parallel (minutes)
 #   make full         100 runs x 2^30 quartets, in parallel (about 1 h on 16 cores)
+#                     (reproduces Table 3 statistically)
 #
 # With the default SEED, the outputs of quick/medium/full are also compared
 # with the stored reference outputs in Results/ (all columns except elapsed_sec).
@@ -33,7 +34,7 @@ pref = $(if $(filter 20261002,$(SEED)),-r Results/$(1),)
 pycheck = @$(PYTHON) -c "import sys; sys.exit(sys.version_info < (3, 6))" \
 	|| { echo "Python >= 3.6 not found; set PYTHON=..."; exit 1; }
 
-.PHONY: all test table3 quick medium full clean distclean
+.PHONY: all test quick medium full clean distclean
 
 all: $(BIN)
 
@@ -42,9 +43,6 @@ $(BIN): $(SRC)
 
 test: $(BIN)
 	./$(BIN) --self-test
-
-table3:
-	$(PYTHON) scripts/summarize.py Results/results.csv
 
 quick: $(BIN)
 	$(pycheck)

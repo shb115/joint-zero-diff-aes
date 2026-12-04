@@ -7,28 +7,27 @@ This repository contains the code and data for the experiments in Section 3.3 of
 > ASIACRYPT 2026.
 
 The program verifies the Joint Generalized Zero-Difference Property (Theorem 3 of the paper) on 4-round small-scale AES (64-bit block, 4-bit S-box). The repository also contains:
-- the raw data behind Table 3, and a full re-run of the experiment;
-- scripts that run the experiment in parallel and regenerate Table 3.
+- `Results/results.csv`, the data from which Table 3 was computed. The random seed of the experiment that produced it was not recorded, so Table 3 can be reproduced statistically but not bit-exactly (see *Data*);
+- `Results/results_v2.csv`, a full re-run with the recorded seed 20261002, which `make full` reproduces exactly (except the running times, `elapsed_sec`);
+- scripts that run the experiment in parallel and, for any set of runs, compute the statistics of Table 3 and test the total numbers of hits against its Poisson model.
 
 ## Quick start
 
-All commands are run from the repository root in a POSIX shell. They need a C99 compiler and Python ≥ 3.6; GNU make is optional (see *Requirements* for tested versions and for Windows).
+All commands are run from the repository root in a POSIX shell. They need a C99 compiler and Python ≥ 3.6; GNU make is optional (see *Requirements* for tested versions and for Windows). Terms such as quartet, μ-relations and joint hit are defined in *Terminology* below.
 
 ```bash
 make           # build ./joint_exp
 make test      # check the cipher implementation
-make table3    # print Table 3 of the paper from the stored data
-make quick     # a small experiment, compared with a stored reference output
+make quick     # smoke test: μ-relations, compared with a stored reference output
 ```
 
 | Command | Time | What it does |
 |---|---|---|
 | `make` | seconds | Builds `./joint_exp`. |
 | `make test` | seconds | Checks the cipher: the S-box is the small-scale AES S-box (affine map of the GF(2^4) inverse), and the table-based encryption agrees with a straightforward implementation. |
-| `make table3` | seconds | Prints the values of Table 3 from the paper's data `Results/results.csv`. |
-| `make quick` | < 1 min | 4 runs × 2^24 quartets. The μ-relations hold, and the output is compared with `Results/quick_seed20261002.csv` in every column except `elapsed_sec`. |
-| `make medium` | ~2–3 min on 16 cores (~35 core-minutes) | 16 runs × 2^28 quartets in parallel, enough to see the joint property (see *Reproducing the paper's results*). The output is compared with `Results/medium_seed20261002.csv`. |
-| `make full` | ~1 h on 16 cores (~15 core-hours) | The paper's experiment: 100 runs × 2^30 quartets. The output is compared with `Results/results_v2.csv`. Its statistics agree with the Poisson model of Table 3 (λ = 3.0 for small AES, ≈ 0 for random) within the tolerances in *Interpreting the results*. |
+| `make quick` | < 1 min | Smoke test with 4 runs × 2^24 quartets. It checks the μ-relations of Theorem 3 (Experiment 1) on the first 10^6 quartets of each run and compares the output with `Results/quick_seed20261002.csv` in every column except `elapsed_sec`. It is too small for Experiment 2: about 0.19 joint hits are expected in total, and the default seed gives none. Use `make medium` or `make full` for Experiment 2. |
+| `make medium` | ~2–3 min on 16 cores (~35 core-minutes) | 16 runs × 2^28 quartets in parallel, enough for Experiment 2 (see *Reproducing the paper's results*). The output is compared with `Results/medium_seed20261002.csv`. |
+| `make full` | ~1 h on 16 cores (~15 core-hours) | The paper's experiment, 100 runs × 2^30 quartets: the statistical reproduction of Table 3. The output is compared with `Results/results_v2.csv` (a re-run with the default seed, not the data of Table 3), and the totals of its hit counts are tested against the Poisson model of Table 3 (λ = 3.0 for small AES, ≈ 0 for random; see *Interpreting the results*). |
 
 Make variables:
 - `JOBS=N`: parallel processes. The default is all logical CPUs. The results do not depend on it.
@@ -37,19 +36,28 @@ Make variables:
 
 Example: `make full JOBS=8`. Each target exits with a non-zero status if a check fails. `make clean` removes the binaries (including `joint_exp5`, see *Building and running*) and `out/quick.csv`; `make distclean` also removes `out/`.
 
+## Terminology
+
+- **Diagonal, inverse diagonal.** As in the paper, diagonal j is the set of cells (r, r+j mod 4) and inverse diagonal j the set of cells (r, j−r mod 4), for rows r = 0..3. A difference has a zero inverse diagonal j if its four nibbles there are zero.
+- **Quartet.** Four plaintexts (P0, P1, P2, P3) = (a, a⊕Δx, a⊕Δx', a⊕Δx⊕Δx') for a uniformly random a, with ciphertexts C0, C1, C2, C3. Δx has no zero nibble; Δx' equals Δx on diagonals 1 and 3 and is zero on diagonals 0 and 2. Of the six ciphertext differences, C0⊕C1 and C2⊕C3 come from the plaintext difference Δx, C0⊕C2 and C1⊕C3 from Δx', and C0⊕C3 and C1⊕C2 from Δx⊕Δx'. The paper states its conditions on MC⁻¹(C_i⊕C_j) because its model of 4-round AES has MixColumns in the last round; this cipher omits that MixColumns, as AES does, so all conditions below are tested on C_i⊕C_j itself (see *Notes*).
+- **Run.** One fresh key (five independent uniform round keys) and one fresh pair (Δx, Δx'), with 2^30 quartets by default. The paper's experiment has 100 runs; the CSV output has one row per run.
+- **μ-relations** (Theorem 3, the Joint Generalized Zero-Difference Property; Experiment 1 of Sec. 3.3). In every quartet, C0⊕C1 and C2⊕C3 have the same zero inverse diagonals, and so do C0⊕C2 and C1⊕C3, and C0⊕C3 and C1⊕C2. By default the μ-check covers the first 10^6 quartets of each run (option `-m`); the columns `mu_total` and `mu_verified` count the checked quartets and those that pass. A quartet is non-trivial if at least one of its six differences has a zero inverse diagonal; the others satisfy the μ-relations trivially.
+- **Joint hit** (Experiment 2, column `joint_aes`). A quartet in which C0⊕C2 and C1⊕C3 share a zero inverse diagonal and C0⊕C3 and C1⊕C2 share one at a disjoint position (the joint condition; the exact definition is in *Notes*). The probability is 12·2^-32 per quartet for small-scale AES, i.e. λ = 3.0 expected hits per run of 2^30 quartets.
+- **Random baseline and control condition.** The random baseline replaces C0..C3 by four independent uniform 64-bit values, i.e. an ideal random function (see *Notes*), and applies the joint condition to them (`joint_rand`, expected ≈ 0). The control condition drops C1⊕C3 and C1⊕C2: it requires only that C0⊕C2 has a zero inverse diagonal and C0⊕C3 one at a disjoint position. Small AES (`half_aes`) and the random baseline (`half_rand`) both pass it with probability about 12·2^-32 per quartet.
+- All CSV columns are listed in *Output format (CSV, one row per run)*.
+
 ## Reproducing the paper's results
 
-**Table 3.** `make table3` prints the values of Table 3 from `Results/results.csv`, the data of the paper's experiment. Its random seed was not recorded (see *Data*), so a repetition of the experiment gives a different sample of Poisson(3) counts, not exactly the mean 2.86 and variance 2.38 of Table 3.
+**Table 3.** The random seed of the original experiment was not recorded (see *Data*), so Table 3 is reproduced statistically: `make full` repeats the experiment, tests the total numbers of hits (small AES and random baseline) against the Poisson model of Table 3, and prints the mean, the variance and the histogram of the hits together with the values expected under that model. A repetition gives a different sample of Poisson(3) counts (with the default seed, the one in `Results/results_v2.csv`), not exactly the mean 2.86 and variance 2.38 of Table 3. The values of Table 3 are computed from the paper's data by `python3 scripts/summarize.py Results/results.csv` (use `python` if that is the interpreter's name).
 
-**The full experiment.** `make full` re-runs the experiment with the default seed 20261002. Its output is then identical to `Results/results_v2.csv` except for `elapsed_sec`. The statistics of that re-run (mean 3.10, variance 2.41, no random hits) are consistent with the Poisson model of Table 3 (see *Interpreting the results*).
+**The full experiment.** `make full` re-runs the experiment with the default seed 20261002. Its output is then identical to `Results/results_v2.csv` except for `elapsed_sec`. The statistics of that re-run (mean 3.10, variance 2.41, no random hits) are consistent with the Poisson model of Table 3 (see *Interpreting the results*). Unlike the original experiment, `make full` checks the μ-relations on all quartets (`--mu-trials 0`), so the μ-relation row of its summary counts 100·2^30 quartets instead of 10^8.
 
 **What `make medium` shows.**
 - Expected totals: 12 joint hits for small AES, ≈0 for the random baseline, and 12 for a random function under the weaker control condition, which tests only C0⊕C2 and C0⊕C3 (columns `half_aes`, `half_rand`; see *Interpreting the results*).
 - With the default seed:
-  - small AES gives 4 hits, a low but accepted Poisson draw (P[X ≤ 4] ≈ 0.008);
-  - the random baseline gives 0, and the control gives 12;
-  - every small-AES hit satisfies the full condition (`joint_aes == half_aes`).
-- These 16 runs are the first 2^28 quartets of runs 1–16 of `Results/results_v2.csv`; over their full 2^30 quartets, those runs have 46 hits against 48 expected.
+  - small AES gives 4 joint hits, a low but accepted Poisson draw (P[X ≤ 4] ≈ 0.008), and also 4 control hits (`joint_aes == half_aes` in every run);
+  - the random baseline gives 0 joint hits but 12 control hits (`half_rand`).
+- These 16 runs are the first 2^28 quartets of runs 1–16 of `Results/results_v2.csv`; over their full 2^30 quartets, those runs have 46 joint hits for small AES against 48 expected.
 
 **Checking a single full-size run** (about 5–10 minutes on one core; any K in 1..100, here K = 12):
 ```bash
@@ -69,8 +77,8 @@ Section, theorem and table numbers follow the ASIACRYPT 2026 proceedings version
 | Sec. 3.3, *Setup* | 4-round small-scale AES (a 2-round SPN in the superbox representation), 64-bit block, 4-bit S-box. Δx has no zero nibble; Δx' is zero on diagonals 0 and 2 and equals Δx elsewhere. A fresh random key and fresh differences per run; 2^30 quartets per run; 100 runs. | `Code/joint_property_experiment.c`: cipher (`SBOX`, `gf_mul`, `round_mc`, `round_last`, `encrypt`) and difference sampling (`run_experiment`). Implementation choices: the last round has no MixColumns (see *Notes*); the key is five independent uniform round keys (no key schedule). | `make quick` |
 | Theorem 3 (Sec. 3.1); Sec. 3.3, *Experiment 1* | The three μ-relations hold for every quartet: 10^8/10^8 (the first 10^6 quartets of each of 100 runs). | μ-check in `run_experiment`; CSV columns `mu_verified`, `mu_total` | `mu_verified == mu_total` in every run |
 | Sec. 3.3, *Experiment 2* | Joint zero inverse-diagonal hits. Per quartet the probability is 12·2^-32 for small-scale AES (λ = 3.0 per run) and 12·2^-64 for a random permutation (λ ≈ 7.0·10^-10 per run). | CSV columns `joint_aes`, `joint_rand`. The random permutation is modeled by a random function (see *Notes*). | `joint_rand == 0`; total of `joint_aes` consistent with Poisson(100·3) |
-| Table 3 (left) | μ 10^8/10^8; hits mean 2.86 and variance 2.38 (small AES) vs 0.00 and 0.00 (random); λ = 3.0 vs ≈ 0. | `Results/results.csv` | `make table3` |
-| Table 3 (right) | Histogram of joint hits vs Poisson(3): 4, 16, 26, 20, 18, 11, 4, 1 runs with 0..7 hits. | `Results/results.csv` | `make table3` |
+| Table 3 (left) | μ 10^8/10^8; hits mean 2.86 and variance 2.38 (small AES) vs 0.00 and 0.00 (random); λ = 3.0 vs ≈ 0. | `Results/results.csv` | `make full` (a new sample: the μ-relations and the total of the hits are checked). Values of Table 3: `python3 scripts/summarize.py Results/results.csv` |
+| Table 3 (right) | Histogram of joint hits vs Poisson(3): 4, 16, 26, 20, 18, 11, 4, 1 runs with 0..7 hits. | `Results/results.csv` | `make full` (a new sample: the histogram is printed next to Poisson(3), not tested). Values of Table 3: `python3 scripts/summarize.py Results/results.csv` |
 | *Not covered* | Theorem 4. The 7-round characteristic (Sec. 3.2). The distinguisher of Sec. 4 (Algorithm 1), with complexity 2^126.2 and success probability ≥ 75.7%. The transfer of the μ-relations to full AES (Sec. 3.3, in the paragraph beginning "The observed mean of 2.86"). | — | These are analytical results. As explained at the end of Sec. 3.3, an end-to-end experiment would need about 2^62.2 chosen plaintexts even for small-scale AES. |
 
 ## Requirements
@@ -106,7 +114,7 @@ gcc -O2 -std=c99 -o joint_exp Code/joint_property_experiment.c -lm
 | `-m, --mu-trials M` | 10^6 | Quartets per run checked for the μ-relations (0 = all). |
 | `-s, --seed S` | current time | Master seed, recorded in the CSV. |
 | `--legacy-seed T` | — | Seeding scheme of the original version (see *Data*). |
-| `-q, --quick` | — | Smoke test: 4 runs of 2^24 quartets. An explicit `-k` or `-t` takes precedence. |
+| `-q, --quick` | — | Smoke test (used by `make quick`): 4 runs of 2^24 quartets, with about 0.19 joint hits expected in total. An explicit `-k` or `-t` takes precedence. |
 | `--self-test` | — | Check the cipher implementation and exit (as `make test`). Acts as soon as it is read: later options and the range checks are skipped; earlier options must still be valid. |
 | `-h, --help` | — | Usage, including exit codes. Acts as soon as it is read, like `--self-test`. |
 
@@ -138,7 +146,7 @@ The script writes `part_XX.csv`, `part_XX.log` (progress) and `merged.csv` into 
 
 `python3 scripts/summarize.py --help` lists its options (`--merge`, `--reference`, `--expect-runs`, `--checks-only`). It exits with 0 if all checks pass, 1 if a check fails, and 2 on bad input or if the `--merge` file cannot be written.
 
-**Running time.** One run of 2^30 quartets takes about 5–10 minutes on one core. On an i7-12700K (12 cores, 20 threads) single runs took 5.3–7.4 minutes depending on the core and the load, and 6–9 minutes per run with 16 parallel processes. All 100 runs take about 15 core-hours, i.e. about 1 hour with 16 processes on that machine. The original run behind `Results/results.csv` took about 11.6 minutes per run in its own environment (see *Data*); built with the same compiler on the same machine, the original program runs at about the same speed as this version.
+**Running time.** One run of 2^30 quartets takes about 5–10 minutes on one core. On an i7-12700K (12 cores, 20 threads) single runs took 5.3–7.4 minutes depending on the core and the load, and 6–9 minutes per run with 16 parallel processes. All 100 runs take about 15 core-hours, i.e. about 1 hour with 16 processes on that machine. The original experiment behind `Results/results.csv` took about 11.6 minutes per run in its own environment (see *Data*); built with the same compiler on the same machine, the original program runs at about the same speed as this version.
 
 **Changing the number of rounds.** `NUM_ROUNDS` is a compile-time constant (`make -B CPPFLAGS=-DNUM_ROUNDS=5`, or `-DNUM_ROUNDS=5` on the gcc command line). Building through make overwrites `./joint_exp`; run `make -B` afterwards to restore the 4-round build. The experiment matches the setting of Theorem 3 only for the default value of 4.
 - With 5 or 6 rounds the μ-check fails and `joint_exp` exits with status 3. Under `make quick`, make stops at that point; under `make medium` and `make full`, the summary still runs and reports FAIL.
@@ -171,7 +179,7 @@ The 5-round case doubles as a negative control showing that the μ-check is not 
 
 ## Interpreting the results
 
-`scripts/summarize.py FILE...` prints both halves of Table 3 for any set of runs and checks the following:
+`scripts/summarize.py FILE...` computes the statistics of Table 3 for any set of runs (for `Results/results.csv`, the values printed in Table 3) and checks the following:
 
 - `mu_verified == mu_total` in every run. This is Experiment 1 / Theorem 3, which is deterministic.
 - The total of `joint_rand` is consistent with Poisson(N·λ_rnd), where λ_rnd = 12·2^-64·2^T ≈ 7·10^-10 per run for 2^30 quartets. In practice this means no hit at all.
@@ -186,7 +194,7 @@ Expected values for the provided modes:
 
 | Mode | Runs × quartets | λ per run (`joint_aes`, `half_aes`, `half_rand`) | `single_xp` per run |
 |---|---|---|---|
-| `make quick` | 4 × 2^24 | 0.047 (too small to show hits) | ≈ 1,024 |
+| `make quick` | 4 × 2^24 | 0.047 (0.19 in total; too few for Experiment 2) | ≈ 1,024 |
 | `make medium` | 16 × 2^28 | 0.75 (12 in total) | ≈ 16,384 |
 | `make full` | 100 × 2^30 | 3.0 | ≈ 65,536 |
 
@@ -212,7 +220,7 @@ Changes since that version:
 - **Experiment 2.** The AES hits are now tested on all four ciphertext differences, as described in the paper and as already done for the random baseline. The previous version tested only C0⊕C2 and C0⊕C3 and relied on the μ-relations for C1⊕C3 and C1⊕C2.
   - By Theorem 3 the two conditions give the same counts.
   - In `Results/results_v2.csv`, `joint_aes == half_aes` in all 100 runs, and the μ-relations held for all 100·2^30 quartets.
-  - For `Results/results.csv` this equality follows from Theorem 3; it cannot be re-checked, since that run's seed is unknown.
+  - For `Results/results.csv` this equality follows from Theorem 3; it cannot be re-checked, since the seed of the original experiment is unknown.
 - **New CSV columns:** `mu_nontrivial`, `half_aes`, `half_rand`, `trials`, `seed_mode`, `seed`, `dx`.
 - **Seeding.** Per-run seeding makes runs reproducible and parallelizable. `--legacy-seed` keeps the original scheme.
 - **Command line.** Options are validated, and an existing output file is not overwritten without `--force`.
@@ -233,14 +241,14 @@ The cipher, the sampling of keys, differences and plaintexts, and the order in w
   - For the random baseline (`joint_rand`) they differ with probability about 2^-75 per quartet.
   - For the control count `half_rand` they differ with probability about 2^-43 per quartet (< 0.01 expected over 100·2^30 quartets).
 - **Variance.** The variance in Table 3 is the population variance (divided by N). `summarize.py` prints both the population and the sample variance.
-- **Erratum (Sec. 3.3, paragraph beginning "The observed mean of 2.86").** The expected number of random-permutation hits is 12 × 2^-64 × 2^30 ≈ 7.0 × 10^-10 per run, not 2.0 × 10^-8 as printed. No conclusion is affected.
+- **Erratum (Sec. 3.3, paragraph beginning "The observed mean of 2.86").** The expected number of random-permutation hits is 12 × 2^-64 × 2^30 ≈ 7.0 × 10^-10 per run, not 2.0 × 10^-8 as given in some versions of the paper. No conclusion is affected.
 
 ## Source code organization
 
 ```
 .
 ├── Code/joint_property_experiment.c   experiment program (single file)
-├── scripts/summarize.py               Table 3 and checks from one or more CSV files
+├── scripts/summarize.py               Table 3 statistics and checks for one or more CSV files
 ├── scripts/run_parallel.sh            split runs over several processes
 ├── Results/results.csv                data of Table 3 (commit 542ca32, used for the paper)
 ├── Results/results_v2.csv             full re-run with this version (seed 20261002)
@@ -267,12 +275,16 @@ Sections of `joint_property_experiment.c`:
 | Command line | `usage`, `parse_u64` |
 | Main | option handling, CSV output, summary |
 
-**Extending the experiment.** The code is written for the paper's experiment; the following are starting points for extensions.
+**Extending the experiment.** Theorem 3 is a structural property of any 2-round SPN with related differences (Sec. 3.3). The program tests it on one instance, 4-round small-scale AES, whose 16-bit inverse diagonals make the probabilities of Experiment 2 observable; it is written for this instance rather than as a general framework. The following parts do not depend on the cipher:
+- the PRNG and the per-run seeding (`rng_next`, `splitmix64`, `rng_seed_run`): run k depends only on the seed and k, so runs can be split over processes;
+- for versions of `joint_exp` that keep its options and CSV format: `scripts/run_parallel.sh`, and in `scripts/summarize.py` the merging of CSV files, the comparison with a reference output and the exact Poisson test `poisson_test` (with the expected values updated as described below).
+
+The following are starting points for changing the rest.
 - To change the choice of Δx', edit the diagonals copied from Δx in `run_experiment`.
   - Δx' must stay related to Δx at the diagonal level, as in Theorem 3: each diagonal of Δx' is either entirely zero or equal to that diagonal of Δx. Otherwise, for example if Δx' takes only some nibbles of a diagonal, the μ-relations do not hold and `joint_exp` exits with status 3.
   - Zero diagonals {1, 3} give the same experiment as {0, 2} with P2 and P3 swapped.
 - To change the hit condition, edit `joint_hit`.
-- To change the cipher, edit the *Small-scale AES primitives* (`SBOX`, `gf_mul`, `MDS`) and *Encryption* sections. The self-test (`sbox_affine` and the GF(2^4) inverse check in `self_test`) is specific to the small-scale AES S-box: adapt or remove that check, otherwise `make test` fails. 4-bit cells and a 64-bit state are also assumed in:
+- To change the cipher, edit the *Small-scale AES primitives* (`SBOX`, `gf_mul`, `MDS`) and *Encryption* sections. ShiftRows is implemented in `round_mc` (through `DIAG`), in `round_last`, and again in `encrypt_reference` (*Self-test*), the straightforward implementation that `make test` compares with `encrypt`. `DIAG` and `INV_DIAG` (*State layout*) also define the diagonals of Δx' and the inverse diagonals tested by `zmask`, so a cipher with another ShiftRows needs all of these changed consistently; if `encrypt_reference` is left unchanged, `make test` fails. The self-test (`sbox_affine` and the GF(2^4) inverse check in `self_test`) is specific to the small-scale AES S-box: adapt or remove that check, otherwise `make test` fails. 4-bit cells and a 64-bit state are also assumed in:
   - `rand_nibbles` (16 nibbles from one 64-bit PRNG output);
   - `sb_mc`/`init_tables` (4-bit fields packed into a 16-bit column);
   - the Δx sampling (`& 0xF`);
